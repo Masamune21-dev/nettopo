@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react'
 import type {
+  AristaModule,
   DeviceRole,
   LinkKind,
   LinkMedia,
@@ -22,6 +23,7 @@ export type DeviceNodeData = {
   ports: Port[]
   trunks: Trunk[]
   staticRoutes: StaticRoute[]
+  aristaModules?: AristaModule[]
   expanded: boolean
 }
 

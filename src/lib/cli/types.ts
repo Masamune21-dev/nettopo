@@ -84,7 +84,7 @@ export interface Ctx {
   now: Date
 }
 
-export type DialectId = 'vrp' | 'ios' | 'junos' | 'routeros' | 'linux'
+export type DialectId = 'vrp' | 'ios' | 'eos' | 'junos' | 'routeros' | 'linux'
 
 export interface Dialect {
   id: DialectId

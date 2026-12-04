@@ -11,6 +11,7 @@ import { create } from 'zustand'
 import { getModel } from '@/data/deviceCatalog'
 import { uid } from '@/lib/id'
 import { buildPorts, DEFAULT_SWITCHING, nextPortName } from '@/lib/ports'
+import { ARISTA_7304, modulePorts, qsfpPorts } from '@/lib/aristaChassis'
 import { isTrunkMember, nextTrunkName, summarizeTrunk, trunkOfPort } from '@/lib/trunks'
 import {
   alignNodes,
@@ -24,7 +25,7 @@ import {
   type LayoutDirection,
   refitGroups,
 } from '@/lib/layout'
-import type { LinkMedia, Port, Speed, Trunk, Waypoint } from '@/types/topology'
+import { ARISTA_SLOTS, type AristaModule, type LinkMedia, type Port, type Speed, type Trunk, type Waypoint } from '@/types/topology'
 import {
   type AppEdge,
   type AppNode,
@@ -65,6 +66,7 @@ interface TopologyState {
   replaceDeviceData: (id: string, data: DeviceNodeData) => void
   updatePort: (deviceId: string, portId: string, patch: Partial<Port>) => void
   updatePorts: (deviceId: string, portIds: string[], patch: Partial<Port>) => void
+  setAristaModule: (deviceId: string, slot: AristaModule['slot'], config: Omit<AristaModule, 'slot'> | null) => void
   addPort: (deviceId: string) => void
   removePort: (deviceId: string, portId: string) => void
   toggleExpanded: (deviceId: string) => void
@@ -373,6 +375,62 @@ export const useTopologyStore = create<TopologyState>()((set, get) => {
       )
     },
 
+    setAristaModule: (deviceId, slot, config) => {
+      const { nodes, edges } = get()
+      const device = nodes.find((node): node is DeviceNode => node.id === deviceId && isDeviceNode(node))
+      if (!device || device.data.modelId !== ARISTA_7304 || !ARISTA_SLOTS.includes(slot)) return
+
+      const previous = device.data.aristaModules ?? []
+      const module = config ? {
+        slot,
+        card: config.card,
+        breakout: qsfpPorts(config.card).filter((port) => config.breakout.includes(port)),
+      } : null
+      const desired = module ? modulePorts(module) : []
+      const current = device.data.ports
+      const byName = new Map(current.map((port) => [port.name.toLowerCase(), port]))
+      const occupied = new Set(device.data.trunks.flatMap((trunk) => trunk.memberIds))
+      for (const edge of edges) {
+        if (edge.source === deviceId && edge.sourceHandle) occupied.add(edge.sourceHandle)
+        if (edge.target === deviceId && edge.targetHandle) occupied.add(edge.targetHandle)
+      }
+
+      const desiredNames = new Set(desired.map((port) => port.name.toLowerCase()))
+      const matching = current.filter((port) => desiredNames.has(port.name.toLowerCase()))
+      if (new Set(matching.map((port) => port.name.toLowerCase())).size !== matching.length) {
+        get().pushToast('Rapikan nama port yang duplikat sebelum memasang line card.', 'warn')
+        return
+      }
+      const removed = current.filter((port) => port.aristaSlot === slot && !desiredNames.has(port.name.toLowerCase()))
+      const incompatible = desired.some(({ name, speed, media }) => {
+        const port = byName.get(name.toLowerCase())
+        return port && occupied.has(port.id) && (port.speed !== speed || port.media !== media)
+      })
+      if (incompatible || removed.some((port) => occupied.has(port.id))) {
+        get().pushToast('Lepaskan link atau keanggotaan agregasi pada port yang berubah lebih dulu.', 'warn')
+        return
+      }
+      const removedIds = new Set(removed.map((port) => port.id))
+      const generated = new Map(desired.map(({ name, speed, media }, index) => {
+        const prior = byName.get(name.toLowerCase())
+        const port: Port = {
+          ...(prior ?? { id: uid('p'), description: '', side: index % 2 === 0 ? 'left' : 'right', ...DEFAULT_SWITCHING }),
+          name, speed, media, aristaSlot: slot,
+        }
+        return [port.id, port]
+      }))
+      const existingIds = new Set(current.map((port) => port.id))
+      const ports = [
+        ...current.filter((port) => !removedIds.has(port.id)).map((port) => generated.get(port.id) ?? port),
+        ...[...generated.values()].filter((port) => !existingIds.has(port.id)),
+      ]
+      const aristaModules = previous.filter((item) => item.slot !== slot)
+      if (module) aristaModules.push(module)
+      withHistory(() => patchNode(deviceId, (node) => isDeviceNode(node)
+        ? { ...node, data: { ...node.data, ports, aristaModules } }
+        : node))
+    },
+
     addPort: (deviceId) =>
       withHistory(() =>
         patchNode(deviceId, (n) => {
@@ -625,6 +683,7 @@ export const useTopologyStore = create<TopologyState>()((set, get) => {
                 data: {
                   ...n.data,
                   modelId,
+                  aristaModules: undefined,
                   role: model.role,
                   ports,
                   trunks: [],
