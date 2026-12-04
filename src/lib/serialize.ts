@@ -57,6 +57,7 @@ export function toTopology(
       ports: n.data.ports,
       trunks: n.data.trunks,
       staticRoutes: n.data.staticRoutes,
+      aristaModules: n.data.aristaModules,
       expanded: n.data.expanded,
       parentId: n.parentId ?? null,
     })),
@@ -118,6 +119,7 @@ export function fromTopology(t: Topology): {
       ports: d.ports,
       trunks: d.trunks,
       staticRoutes: d.staticRoutes,
+      aristaModules: d.aristaModules,
       expanded: d.expanded,
     }
     return {

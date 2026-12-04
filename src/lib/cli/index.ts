@@ -14,6 +14,7 @@ const NO_CLI = new Set<DeviceRole>(['passive', 'internet', 'converter'])
 export const DIALECT_LABEL: Record<DialectId, string> = {
   vrp: 'Huawei VRP',
   ios: 'Cisco IOS',
+  eos: 'Arista EOS',
   junos: 'Juniper Junos',
   routeros: 'MikroTik RouterOS',
   linux: 'Linux',
@@ -23,12 +24,11 @@ export const DIALECT_LABEL: Record<DialectId, string> = {
 export function dialectIdFor(model: DeviceModel | undefined, role: DeviceRole): DialectId | null {
   if (NO_CLI.has(role)) return null
   switch (model?.os) {
-    case 'eos':
-      return null
     case 'vrp':
     case 'junos':
     case 'routeros':
     case 'ios':
+    case 'eos':
       return model.os
   }
   // Vendor lain (ZTE, TP-Link, BDCOM, …) CLI-nya mirip Cisco; server dan CPE memakai shell Linux.

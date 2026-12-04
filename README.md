@@ -265,6 +265,29 @@ seleksi kotak, drag tengah/kanan untuk menggeser.
 
 ---
 
+## Arista DCS-7304
+
+Pilih **Arista → DCS-7304**, lalu pasang line card pada slot 3–6 di Inspector.
+NetTopo mendukung **32Q** (32 × QSFP+), **64S** (48 × SFP+ dan 4 × QSFP+),
+dan **64T** (48 × 10GBASE-T dan 4 × QSFP+). Setiap QSFP+ dapat dimodelkan
+sebagai satu interface 40G atau empat interface 10G. Contoh: port QSFP+
+pertama di slot 3 memakai nama `Ethernet3/1/1` pada 32Q dan menghasilkan
+lane `/1` sampai `/4` saat breakout diaktifkan.
+
+Konsol Arista EOS 4.22.3M memodelkan perintah inspeksi seperti `show module`,
+`show interfaces status`, `show vlan`, `show port-channel summary`,
+`show lldp neighbors`, dan `show running-config`. Mode konfigurasi mendukung
+port access/trunk, native/allowed VLAN, Port-Channel LACP/static, shutdown,
+alamat IPv4 CIDR, dan rute statis. Gunakan `ping` atau `traceroute` untuk
+menguji topologi. Line card dan breakout diatur dari Inspector.
+
+Cakupan simulasi mengikuti model topologi NetTopo, termasuk satu Loopback0
+dan VLAN yang ditampilkan berdasarkan konfigurasi port. Protokol dinamis
+seperti BGP dan MLAG, SVI, serta fitur control plane lainnya belum dimodelkan.
+
+Sumber spesifikasi: [datasheet Arista 7300X](https://www.arista.com/assets/data/pdf/Datasheets/7300X_DS.pdf)
+dan [Arista 7250X/7300X Q&A](https://www.arista.com/assets/data/pdf/Datasheets/7250X_7300X_QA_External_doc.pdf).
+
 ## CLI perangkat (seperti Packet Tracer)
 
 Setiap perangkat aktif punya konsol CLI sendiri. **Klik ganda perangkat** di

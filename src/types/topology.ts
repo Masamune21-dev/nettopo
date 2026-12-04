@@ -157,9 +157,22 @@ const switchingFields = {
   shutdown: z.boolean().default(false),
 }
 
+export const ARISTA_SLOTS = [3, 4, 5, 6] as const
+export const ARISTA_LINE_CARDS = ['DCS-7300X-32Q-LC', 'DCS-7300X-64S-LC', 'DCS-7300X-64T-LC'] as const
+export type AristaLineCard = (typeof ARISTA_LINE_CARDS)[number]
+
+const aristaSlotSchema = z.union([z.literal(3), z.literal(4), z.literal(5), z.literal(6)])
+const aristaModuleSchema = z.object({
+  slot: aristaSlotSchema,
+  card: z.enum(ARISTA_LINE_CARDS),
+  breakout: z.array(z.number().int().min(1).max(52)).default([]),
+})
+export type AristaModule = z.infer<typeof aristaModuleSchema>
+
 export const portSchema = z.object({
   id: z.string(),
   name: z.string(),
+  aristaSlot: aristaSlotSchema.optional(),
   speed: z.enum(SPEEDS),
   media: z.enum(MEDIA),
   description: z.string().default(''),
@@ -202,6 +215,7 @@ export const deviceSchema = z.object({
   ports: z.array(portSchema),
   trunks: z.array(trunkSchema).default([]),
   staticRoutes: z.array(staticRouteSchema).default([]),
+  aristaModules: z.array(aristaModuleSchema).optional(),
   expanded: z.boolean().default(true),
   parentId: z.string().nullable().default(null),
 })

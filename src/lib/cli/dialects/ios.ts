@@ -1,3 +1,5 @@
+import { chassisInventory, EOS_VERSION } from '@/lib/aristaChassis'
+import { trunkPrefix } from '@/lib/trunks'
 import { VENDOR_META } from '@/data/deviceCatalog'
 import { formatIp, parseCidr } from '@/lib/ip'
 import { formatVlanList } from '@/lib/vlans'
@@ -78,7 +80,28 @@ const cdpName = (name: string): string => {
 
 const isCisco = (ctx: Ctx) => ctx.env.model?.vendor === 'cisco'
 
-const trunkName = (n: number) => `Port-channel${n}`
+const isEos = (ctx: Ctx) => ctx.env.model?.os === 'eos'
+const trunkName = (ctx: Ctx, n: number) => `${isEos(ctx) ? trunkPrefix('eos') : 'Port-channel'}${n}`
+
+function shortName(ctx: Ctx, name: string): string {
+  return iosShort(isEos(ctx) ? name.replace(/^Ethernet/i, 'Et').replace(/^Management/i, 'Ma') : name)
+}
+
+function resolveName(ctx: Ctx, typed: string, names: string[]): string | null {
+  if (!isEos(ctx)) return resolveIfaceName(typed, names)
+  const expanded = typed.replace(/^ma(?=\s*\d)/i, 'Management').replace(/^po(?=\s*\d)/i, 'Port-Channel')
+  return resolveIfaceName(expanded, names)
+}
+
+function ipArgs(ctx: Ctx, args: Record<string, string>): { ip: string; prefix: number } {
+  if (!isEos(ctx)) return { ip: args.ip!, prefix: maskToPrefix(args.mask!)! }
+  const cidr = parseCidr(args.cidr!)!
+  return { ip: formatIp(cidr.addr), prefix: cidr.prefix }
+}
+
+function addressText(ctx: Ctx, ip: string, prefix: number): string {
+  return isEos(ctx) ? `${ip}/${prefix}` : `${ip} ${prefixToMask(prefix)}`
+}
 
 /* ── Konfigurasi ─────────────────────────────────────────────────────────── */
 
@@ -97,9 +120,9 @@ function ifaceBlock(ctx: Ctx, i: IfaceView): string[] {
     b.push(' switchport mode trunk')
   }
   if (i.linkType === 'routed') {
-    if (!l3dev) b.push(' no switchport')
+    if (isEos(ctx) ? !/^Management/i.test(i.name) : !l3dev) b.push(' no switchport')
     const c = parseCidr(i.ipAddress)
-    b.push(c ? ` ip address ${formatIp(c.addr)} ${prefixToMask(c.prefix)}` : ' no ip address')
+    b.push(c ? ` ip address ${addressText(ctx, formatIp(c.addr), c.prefix)}` : ' no ip address')
   } else if (i.linkType === 'none' && l3dev && !i.memberOf) {
     b.push(' no ip address')
   }
@@ -113,21 +136,24 @@ function ifaceBlock(ctx: Ctx, i: IfaceView): string[] {
 
 function loopbackBlock(ctx: Ctx): string[] {
   const c = parseCidr(ctx.device.loopback.includes('/') ? ctx.device.loopback : `${ctx.device.loopback}/32`)
-  return [`interface ${LOOPBACK}`, c ? ` ip address ${formatIp(c.addr)} ${prefixToMask(c.prefix)}` : ' no ip address']
+  return [`interface ${LOOPBACK}`, c ? ` ip address ${addressText(ctx, formatIp(c.addr), c.prefix)}` : ' no ip address']
 }
 
 function runningConfig(ctx: Ctx): string[] {
   const d = ctx.device
-  const body: string[] = ['!', 'version 17.9', 'service timestamps log datetime msec', '!', `hostname ${d.hostname}`, '!']
+  const body = isEos(ctx)
+    ? [`! device: ${d.hostname} (${modelName(ctx)}, EOS-${EOS_VERSION})`, '!', `hostname ${d.hostname}`, '!']
+    : ['!', 'version 17.9', 'service timestamps log datetime msec', '!', `hostname ${d.hostname}`, '!']
   for (const v of deviceVlans(d).filter((x) => x !== 1)) body.push(`vlan ${v}`, '!')
   if (d.loopback) body.push(...loopbackBlock(ctx), '!')
   for (const i of ifaceList(d)) body.push(...ifaceBlock(ctx, i), '!')
   for (const r of d.staticRoutes) {
     const c = parseCidr(r.prefix)
-    if (c) body.push(`ip route ${formatIp(c.addr)} ${prefixToMask(c.prefix)} ${r.nextHop}`)
+    if (c) body.push(`ip route ${addressText(ctx, formatIp(c.addr), c.prefix)} ${r.nextHop}`)
   }
   if (d.staticRoutes.length) body.push('!')
   body.push('end')
+  if (isEos(ctx)) return body
   const bytes = body.join('\n').length
   return ['Building configuration...', '', `Current configuration : ${bytes} bytes`, ...body]
 }
@@ -163,7 +189,7 @@ function intStatus(ctx: Ctx): string[] {
     const p = ctx.device.ports.find((x) => x.id === i.id)
     const speed = st === 'connected' ? `a-${p?.speed ?? 'auto'}` : 'auto'
     const type = p ? (p.media === 'rj45' ? '10/100/1000BaseTX' : `${p.speed}Base-SR`) : ''
-    o.push(row([[iosShort(i.name), 13], [i.description.slice(0, 18), 19], [st, 13], [vlan, 11], [st === 'connected' ? 'a-full' : 'auto', 8], [speed, 7], [type, 0]]))
+    o.push(row([[shortName(ctx, i.name), 13], [i.description.slice(0, 18), 19], [st, 13], [vlan, 11], [st === 'connected' ? 'a-full' : 'auto', 8], [speed, 7], [type, 0]]))
   }
   return o
 }
@@ -178,7 +204,7 @@ function vlanBrief(ctx: Ctx): string[] {
   for (const v of vlans) {
     const members = ports
       .filter((i) => (i.linkType === 'access' && (i.pvid ?? 1) === v) || (i.linkType === 'none' && v === 1 && !isL3Device(ctx.device)))
-      .map((i) => iosShort(i.name))
+      .map((i) => shortName(ctx, i.name))
     const name = v === 1 ? 'default' : `VLAN${String(v).padStart(4, '0')}`
     const chunks: string[] = []
     for (let k = 0; k < members.length; k += 4) chunks.push(members.slice(k, k + 4).join(', '))
@@ -195,13 +221,13 @@ function intTrunk(ctx: Ctx): string[] {
   return [
     '',
     row([['Port', 12], ['Mode', 17], ['Encapsulation', 15], ['Status', 14], ['Native vlan', 0]]),
-    ...trunks.map((i) => row([[iosShort(i.name), 12], ['on', 17], ['802.1q', 15], [status(ctx, i).status === 'up' ? 'trunking' : 'not-trunking', 14], [String(i.pvid ?? 1), 0]])),
+    ...trunks.map((i) => row([[shortName(ctx, i.name), 12], ['on', 17], ['802.1q', 15], [status(ctx, i).status === 'up' ? 'trunking' : 'not-trunking', 14], [String(i.pvid ?? 1), 0]])),
     '',
     row([['Port', 12], ['Vlans allowed on trunk', 0]]),
-    ...trunks.map((i) => row([[iosShort(i.name), 12], [allowed(i), 0]])),
+    ...trunks.map((i) => row([[shortName(ctx, i.name), 12], [allowed(i), 0]])),
     '',
     row([['Port', 12], ['Vlans allowed and active in management domain', 0]]),
-    ...trunks.map((i) => row([[iosShort(i.name), 12], [allowed(i), 0]])),
+    ...trunks.map((i) => row([[shortName(ctx, i.name), 12], [allowed(i), 0]])),
   ]
 }
 
@@ -224,10 +250,27 @@ function etherchannel(ctx: Ctx): string[] {
   for (const t of trunks) {
     const up = status(ctx, t).status === 'up'
     const flags = `${t.linkType === 'routed' ? 'R' : 'S'}${up ? 'U' : 'D'}`
-    const members = list.filter((m) => m.memberOf === t.id).map((m) => `${iosShort(m.name)}(${status(ctx, m).status === 'up' ? 'P' : 'D'})`)
-    o.push(`${col(t.name.replace(/\D/g, ''), 7)}${col(`${iosShort(t.name)}(${flags})`, 16)}${col(t.mode === 'lacp' ? 'LACP' : '-', 10)}${members.join('  ')}`)
+    const members = list.filter((m) => m.memberOf === t.id).map((m) => `${shortName(ctx, m.name)}(${status(ctx, m).status === 'up' ? 'P' : 'D'})`)
+    o.push(`${col(t.name.replace(/\D/g, ''), 7)}${col(`${shortName(ctx, t.name)}(${flags})`, 16)}${col(t.mode === 'lacp' ? 'LACP' : '-', 10)}${members.join('  ')}`)
   }
   return o
+}
+
+function portChannelSummary(ctx: Ctx): string[] {
+  const interfaces = ifaceList(ctx.device)
+  return [
+    'Flags: U - in use, D - down, P - bundled, S - Layer 2, R - Layer 3',
+    'Group  Port-Channel     Protocol  Ports',
+    ...interfaces.filter((iface) => iface.kind === 'trunk').map((trunk) => {
+      const flags = `${trunk.linkType === 'routed' ? 'R' : 'S'}${status(ctx, trunk).status === 'up' ? 'U' : 'D'}`
+      const members = interfaces.filter((iface) => iface.memberOf === trunk.id)
+        .map((iface) => `${shortName(ctx, iface.name)}(${status(ctx, iface).status === 'up' ? 'P' : 'D'})`)
+      return row([
+        [trunk.name.replace(/\D/g, ''), 7], [`${shortName(ctx, trunk.name)}(${flags})`, 17],
+        [trunk.mode === 'lacp' ? 'LACP' : 'Static', 10], [members.join(' '), 0],
+      ])
+    }),
+  ]
 }
 
 function cdp(ctx: Ctx): string[] {
@@ -255,7 +298,7 @@ function lldp(ctx: Ctx): string[] {
     '    (W) WLAN Access Point, (P) Repeater, (S) Station, (O) Other',
     '',
     row([['Device ID', 21], ['Local Intf', 15], ['Hold-time', 11], ['Capability', 15], ['Port ID', 0]]),
-    ...n.map((x) => row([[x.host.slice(0, 20), 21], [iosShort(x.local), 15], ['120', 11], [isL3Device(x.peerDevice) ? 'R' : 'B,R', 15], [x.remote, 0]])),
+    ...n.map((x) => row([[x.host.slice(0, 20), 21], [shortName(ctx, x.local), 15], ['120', 11], [isL3Device(x.peerDevice) ? 'R' : 'B,R', 15], [x.remote, 0]])),
     '',
     `Total entries displayed: ${n.length}`,
   ]
@@ -303,6 +346,7 @@ function arp(ctx: Ctx): string[] {
 function version(ctx: Ctx): string[] {
   const u = uptime()
   const up = `${ctx.device.hostname} uptime is ${u.weeks} weeks, ${u.days} days, ${u.hours} hours, ${u.minutes} minutes`
+  if (isEos(ctx)) return [`Arista ${modelName(ctx)}`, `Software image version: ${EOS_VERSION}`, up]
   if (!isCisco(ctx)) {
     const v = ctx.env.model ? VENDOR_META[ctx.env.model.vendor].label : ''
     return [`${v} ${modelName(ctx)} — simulasi CLI gaya Cisco IOS`, up]
@@ -392,6 +436,8 @@ const STYLE: SpecStyle = {
         return `<${p.min ?? 0}-${p.max ?? 4294967295}>`
       case 'ip':
         return 'A.B.C.D'
+      case 'cidr':
+        return 'A.B.C.D/LEN'
       case 'mask':
         return 'A.B.C.D'
       case 'text':
@@ -477,7 +523,7 @@ function resolver(ctx: Ctx) {
   const names = ifaceList(ctx.device).map((i) => i.name)
   return (typed: string): string => {
     if (/^lo/i.test(typed) && splitIfName(typed).num === '0') return LOOPBACK
-    const n = resolveIfaceName(typed, names)
+    const n = resolveName(ctx, typed, names)
     if (!n) throw new CliError('Invalid interface.', `Interface ${typed} tidak ada di perangkat ini.`)
     return n
   }
@@ -505,6 +551,13 @@ function showSpecs(ctx: Ctx, privileged: boolean): Spec[] {
     { syntax: 'ping <dst:ip> source <src:ip>', help: 'Specify source address', run: (a) => iosPing(ctx, a) },
     { syntax: 'traceroute <dst:ip>', help: 'Trace route to destination address', run: (a) => iosTrace(ctx, a.dst!) },
   ]
+  if (isEos(ctx)) {
+    specs.push(
+      { syntax: 'show module', help: 'Installed modules', run: () => done(chassisInventory(ctx.device.aristaModules ?? [], ctx.device.ports)) },
+      { syntax: 'show interfaces', help: 'Interface details', run: () => done(ifaceList(ctx.device).flatMap((iface) => intDetail(ctx, iface.name))) },
+      { syntax: 'show port-channel summary', help: KW.summary, run: () => done(portChannelSummary(ctx)) },
+    )
+  }
   if (privileged) {
     specs.push(
       { syntax: 'show running-config', help: KW['running-config'], run: () => done(runningConfig(ctx)) },
@@ -514,13 +567,14 @@ function showSpecs(ctx: Ctx, privileged: boolean): Spec[] {
         run: (a) => {
           const n = resolve(a.if!)
           const block = n === LOOPBACK ? loopbackBlock(ctx) : ifaceBlock(ctx, mustIface(ctx.device, n))
+          if (isEos(ctx)) return done(block)
           return done(['Building configuration...', '', `Current configuration : ${block.join('\n').length} bytes`, '!', ...block, 'end'])
         },
       },
-      { syntax: 'show startup-config', help: 'Contents of startup configuration', run: () => done(runningConfig(ctx).slice(3)) },
+      { syntax: 'show startup-config', help: 'Contents of startup configuration', run: () => done(runningConfig(ctx).slice(isEos(ctx) ? 0 : 3)) },
     )
   }
-  return specs
+  return isEos(ctx) ? specs.filter(({ syntax }) => syntax !== 'show cdp neighbors') : specs
 }
 
 function writeMem(): Res {
@@ -565,16 +619,17 @@ function enterIface(ctx: Ctx, typed: string): Res {
     throw new CliError('Invalid interface.', 'Interface VLAN (SVI) belum dimodelkan di simulasi; IP hanya bisa dipasang di port routed dan Loopback0.')
   }
   const names = ifaceList(ctx.device).map((i) => i.name)
-  const hit = resolveIfaceName(typed, names)
+  const hit = resolveName(ctx, typed, names)
   if (hit) return { state: { mode: 'iface', iface: hit } }
-  if (s.length >= 2 && 'port-channel'.startsWith(s) && /^\d+$/.test(num)) {
-    const name = trunkName(Number(num))
+  if (s.length >= 2 && ('port-channel'.startsWith(s) || (isEos(ctx) && s === 'po')) && /^\d+$/.test(num)) {
+    const name = trunkName(ctx, Number(num))
     return { state: { mode: 'iface', iface: name }, change: (d) => ensureTrunk(d, name) }
   }
   throw new CliError('Invalid interface.', `Interface ${typed} tidak ada di perangkat ini.`)
 }
 
 function configSpecs(ctx: Ctx): Spec[] {
+  const destination = isEos(ctx) ? '<cidr:cidr>' : '<ip:ip> <mask:mask>'
   const names = ifaceList(ctx.device).map((i) => i.name)
   return [
     { syntax: 'hostname <name:word>', help: "This system's network name", run: (a) => ({ change: (d) => setHostname(d, a.name!) }) },
@@ -584,7 +639,7 @@ function configSpecs(ctx: Ctx): Spec[] {
       help: 'Interface',
       run: (a) => {
         if (/^lo/i.test(a.if!)) return { change: (d) => setLoopback(d, '') }
-        const hit = resolveIfaceName(a.if!, names)
+        const hit = resolveName(ctx, a.if!, names)
         if (!hit || !ctx.device.trunks.some((t) => t.name === hit)) {
           throw new CliError('Physical interface cannot be removed.', 'Hanya Port-channel dan Loopback0 yang bisa dihapus.')
         }
@@ -593,9 +648,9 @@ function configSpecs(ctx: Ctx): Spec[] {
     },
     { syntax: 'vlan <vlan:int:1-4094>', help: 'VLAN ID', run: (a) => ({ state: { mode: 'vlan', iface: a.vlan } }) },
     { syntax: 'no vlan <vlan:int:1-4094>', help: 'VLAN ID', run: () => ({ out: [hint('VLAN di simulasi mengikuti konfigurasi port — hapus VLAN-nya dari port yang memakainya.')] }) },
-    { syntax: 'ip route <ip:ip> <mask:mask> <nh:ip>', help: 'Forwarding router\'s address', run: (a) => ({ change: (d) => addRoute(d, a.ip!, maskToPrefix(a.mask!)!, a.nh!) }) },
-    { syntax: 'no ip route <ip:ip> <mask:mask>', help: 'Destination prefix mask', run: (a) => ({ change: (d) => removeRoute(d, a.ip!, maskToPrefix(a.mask!)!) }) },
-    { syntax: 'no ip route <ip:ip> <mask:mask> <nh:ip>', help: 'Forwarding router\'s address', run: (a) => ({ change: (d) => removeRoute(d, a.ip!, maskToPrefix(a.mask!)!, a.nh!) }) },
+    { syntax: `ip route ${destination} <nh:ip>`, help: 'Forwarding router\'s address', run: (a) => ({ change: (d) => addRoute(d, ipArgs(ctx, a).ip, ipArgs(ctx, a).prefix, a.nh!) }) },
+    { syntax: `no ip route ${destination}`, help: 'Destination prefix mask', run: (a) => ({ change: (d) => removeRoute(d, ipArgs(ctx, a).ip, ipArgs(ctx, a).prefix) }) },
+    { syntax: `no ip route ${destination} <nh:ip>`, help: 'Forwarding router\'s address', run: (a) => ({ change: (d) => removeRoute(d, a.ip!, maskToPrefix(a.mask!)!, a.nh!) }) },
     { syntax: 'ip routing', help: 'Enable IP routing', run: () => done() },
     { syntax: 'exit', help: 'Exit from configure mode', run: () => ({ state: { mode: 'enable' } }) },
     { syntax: 'end', help: KW.end, run: () => ({ state: { mode: 'enable', iface: undefined } }) },
@@ -604,6 +659,8 @@ function configSpecs(ctx: Ctx): Spec[] {
 
 function ifaceSpecs(ctx: Ctx): Spec[] {
   const name = ctx.state.iface ?? ''
+  const address = isEos(ctx) ? '<cidr:cidr>' : '<ip:ip> <mask:mask>'
+  const management = isEos(ctx) && /^Management/i.test(name)
   const base: Spec[] = [
     { syntax: 'interface <if:iface>', help: 'Interface', run: (a) => enterIface(ctx, a.if!) },
     { syntax: 'exit', help: 'Exit from interface configuration mode', run: () => ({ state: { mode: 'config', iface: undefined } }) },
@@ -613,13 +670,12 @@ function ifaceSpecs(ctx: Ctx): Spec[] {
     return [
       ...base,
       {
-        syntax: 'ip address <ip:ip> <mask:mask>',
+        syntax: `ip address ${address}`,
         help: 'IP subnet mask',
         run: (a) => ({
           change: (d) => {
-            const prefix = maskToPrefix(a.mask!)!
-            const cidr = hostAddress(a.ip!, prefix)
-            return setLoopback(d, prefix === 32 ? a.ip! : cidr)
+            const { ip, prefix } = ipArgs(ctx, a)
+            return setLoopback(d, prefix === 32 ? ip : hostAddress(ip, prefix))
           },
         }),
       },
@@ -746,15 +802,16 @@ function ifaceSpecs(ctx: Ctx): Spec[] {
       run: () => ({ change: onIface(name, (c) => (c.linkType === 'trunk' ? { pvid: 1 } : {})) }),
     },
     {
-      syntax: 'ip address <ip:ip> <mask:mask>',
+      syntax: `ip address ${address}`,
       help: 'IP subnet mask',
       run: (a) => ({
         change: (d) => {
-          const cidr = hostAddress(a.ip!, maskToPrefix(a.mask!)!)
+          const { ip, prefix } = ipArgs(ctx, a)
+          const cidr = hostAddress(ip, prefix)
           checkOverlap(d, name, cidr)
           return patchIface(d, name, (c) => {
             notMember(c)
-            if (L2.has(c.linkType) || (c.linkType === 'none' && !isL3Device(d))) {
+            if (!management && (L2.has(c.linkType) || (c.linkType === 'none' && (!isL3Device(d) || isEos(ctx))))) {
               throw new CliError('IP addresses may not be configured on L2 links.', `${c.name} masih switchport. Jalankan \`no switchport\` dulu.`)
             }
             return { linkType: 'routed', ipAddress: cidr }
@@ -764,16 +821,17 @@ function ifaceSpecs(ctx: Ctx): Spec[] {
     },
     { syntax: 'no ip address', help: 'Remove IP address', run: () => ({ change: onIface(name, (c) => (c.linkType === 'routed' ? { ipAddress: '' } : {})) }) },
   ]
+  if (management) return specs.filter(({ syntax }) => !syntax.includes('switchport'))
   if (!isTrunk) {
     const group = (n: string, mode: 'lacp' | 'static'): Change => (d, env) => {
-      const t = trunkName(Number(n))
+      const t = trunkName(ctx, Number(n))
       const created = !d.trunks.some((x) => x.name === t)
       let next = ensureTrunk(d, t, mode)
       if (!created) next = setTrunkMode(next, t, mode)
       return joinTrunk(next, env, t, name)
     }
     const created = (n: string): OutLine[] =>
-      ctx.device.trunks.some((x) => x.name === trunkName(Number(n))) ? [] : [out(`Creating a port-channel interface Port-channel ${Number(n)}`), out('')]
+      ctx.device.trunks.some((x) => x.name === trunkName(ctx, Number(n))) ? [] : [out(`Creating a port-channel interface ${isEos(ctx) ? trunkName(ctx, Number(n)) : `Port-channel ${Number(n)}`}`), out('')]
     specs.push(
       { syntax: 'channel-group <n:int:1-128> mode active', help: 'Enable LACP unconditionally', run: (a) => ({ change: group(a.n!, 'lacp'), out: created(a.n!) }) },
       { syntax: 'channel-group <n:int:1-128> mode passive', help: 'Enable LACP only if a LACP device is detected', run: (a) => ({ change: group(a.n!, 'lacp'), out: created(a.n!) }) },
@@ -787,6 +845,7 @@ function ifaceSpecs(ctx: Ctx): Spec[] {
 function withDo(ctx: Ctx, specs: Spec[]): Spec[] {
   return [
     ...specs,
+    ...(isEos(ctx) ? showSpecs(ctx, true).filter(({ syntax }) => syntax.startsWith('show ')) : []),
     {
       syntax: 'do <cmd:text>',
       help: 'Exec Command',
@@ -825,7 +884,7 @@ function prompt(ctx: Ctx): string {
     case 'config':
       return `${h}(config)#`
     case 'iface':
-      return `${h}(config-if)#`
+      return `${h}(config-if${isEos(ctx) && ctx.state.iface ? `-${shortName(ctx, ctx.state.iface)}` : ''})#`
     case 'vlan':
       return `${h}(config-vlan)#`
     default:
@@ -855,7 +914,7 @@ export const ios: Dialect = {
     const { cmd, pipes } = splitPipe(line)
     const tokens = tokenize(cmd)
     // Kata tunggal yang tidak dikenal di mode EXEC dianggap nama host — khas IOS.
-    if (tokens.length === 1 && (ctx.state.mode === 'user' || ctx.state.mode === 'enable')) {
+    if (!isEos(ctx) && tokens.length === 1 && (ctx.state.mode === 'user' || ctx.state.mode === 'enable')) {
       const r = runSpecs(specsFor(ctx), tokens, STYLE, prompt(ctx).length)
       if (r.out?.some((l) => l.text.includes('Invalid input'))) {
         return {
@@ -875,4 +934,11 @@ export const ios: Dialect = {
   },
   help: (ctx, line) => specHelp(specsFor(ctx), line, STYLE),
   complete: (ctx, line) => specComplete(specsFor(ctx), line, STYLE, [...ifaceList(ctx.device).map((i) => i.name), LOOPBACK]),
+}
+
+
+export const eos: Dialect = {
+  ...ios,
+  id: 'eos',
+  banner: () => [hint('Simulasi Arista EOS. Ketik enable, lalu configure terminal. Gunakan show module untuk melihat line card.')],
 }

@@ -1,11 +1,13 @@
 import { SquareTerminal } from 'lucide-react'
 import { RoleIcon } from '@/components/ui/RoleIcon'
 import { DEVICE_CATALOG, getModel, VENDOR_META } from '@/data/deviceCatalog'
+import { ARISTA_7304 } from '@/lib/aristaChassis'
 import { DIALECT_LABEL, dialectIdFor } from '@/lib/cli'
 import { useConsoleStore } from '@/store/useConsoleStore'
 import { useTopologyStore } from '@/store/useTopologyStore'
 import type { DeviceNode } from '@/store/types'
 import { ROLE_COLOR, ROLE_LABEL, ROLES } from '@/types/topology'
+import { AristaModules } from './AristaModules'
 import { PortTable } from './PortTable'
 import { StaticRoutes } from './StaticRoutes'
 
@@ -150,6 +152,7 @@ export function DeviceInspector({ device }: { device: DeviceNode }) {
 
       {dialect ? <StaticRoutes device={device} /> : null}
 
+      {device.data.modelId === ARISTA_7304 && <AristaModules device={device} />}
       <PortTable device={device} />
     </div>
   )

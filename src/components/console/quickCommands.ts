@@ -36,6 +36,14 @@ export const QUICK_COMMANDS: Record<DialectId, QuickCommand[]> = {
     { label: 'Konfigurasi', cmd: 'show running-config', hint: 'Seluruh konfigurasi yang berjalan' },
     { label: 'Ping…', cmd: 'ping ', hint: PING_HINT, insert: true },
   ],
+  eos: [
+    { label: 'Modul', cmd: 'show module', hint: 'Supervisor dan line card per slot' },
+    { label: 'Status port', cmd: 'show interfaces status', hint: 'Port, VLAN, dan status kabel' },
+    { label: 'VLAN', cmd: 'show vlan', hint: 'VLAN dan port access' },
+    { label: 'Agregasi', cmd: 'show port-channel summary', hint: 'Port-Channel dan port anggota' },
+    { label: 'Konfigurasi', cmd: 'show running-config', hint: 'Konfigurasi yang berjalan' },
+    { label: 'Ping…', cmd: 'ping ', hint: PING_HINT, insert: true },
+  ],
   junos: [
     { label: 'Status port', cmd: 'show interfaces terse', hint: 'Interface, status, dan alamatnya' },
     { label: 'Tetangga', cmd: 'show lldp neighbors', hint: 'Perangkat yang tersambung lewat kabel' },
@@ -67,8 +75,8 @@ export const QUICK_COMMANDS: Record<DialectId, QuickCommand[]> = {
  * konfigurasi Junos, dan `enable` dulu sebelum `show running-config`.
  */
 export function adaptQuick(dialect: DialectId, mode: string, cmd: string): string[] {
-  if (dialect === 'ios') {
-    if (mode === 'config' || mode === 'iface' || mode === 'vlan') return [`do ${cmd}`]
+  if (dialect === 'ios' || dialect === 'eos') {
+    if (dialect === 'ios' && (mode === 'config' || mode === 'iface' || mode === 'vlan')) return [`do ${cmd}`]
     if (mode === 'user' && cmd.startsWith('show running')) return ['enable', cmd]
   }
   if (dialect === 'junos' && mode === 'conf') return [`run ${cmd}`]
@@ -78,6 +86,7 @@ export function adaptQuick(dialect: DialectId, mode: string, cmd: string): strin
 export const DIALECT_SHORT: Record<DialectId, string> = {
   vrp: 'VRP',
   ios: 'IOS',
+  eos: 'EOS',
   junos: 'Junos',
   routeros: 'RouterOS',
   linux: 'Linux',

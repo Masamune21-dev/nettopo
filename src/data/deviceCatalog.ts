@@ -95,7 +95,7 @@ export const DEVICE_CATALOG: DeviceModel[] = [
     model: 'DCS-7304',
     role: 'core-router',
     os: 'eos',
-    note: 'Chassis modular — tambahkan port Ethernet slot 3–6 sesuai line card melalui Inspector.',
+    note: 'Chassis modular — pilih line card dan breakout slot 3–6 melalui Inspector.',
     ports: [
       { prefix: 'Management1/', count: 1, startIndex: 1, speed: '1G', media: 'rj45', group: 'Supervisor 1' },
       { prefix: 'Management2/', count: 1, startIndex: 1, speed: '1G', media: 'rj45', group: 'Supervisor 2' },

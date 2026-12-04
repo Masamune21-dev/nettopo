@@ -215,6 +215,7 @@ export function PortTable({ device }: { device: DeviceNode }) {
                   className="field min-w-0 flex-1 px-1 py-0.5 font-mono text-[11px]"
                   value={p.name}
                   aria-label="Nama port"
+                  readOnly={p.aristaSlot !== undefined}
                   onChange={(e) => updatePort(device.id, p.id, { name: e.target.value })}
                 />
                 <button
@@ -238,7 +239,8 @@ export function PortTable({ device }: { device: DeviceNode }) {
                 <button
                   type="button"
                   className="btn shrink-0 px-1 py-0.5"
-                  title={isUsed ? 'Port terpakai — hapus link dulu' : 'Hapus port'}
+                  disabled={p.aristaSlot !== undefined}
+                  title={p.aristaSlot !== undefined ? 'Ubah line card atau breakout untuk menghapus port' : isUsed ? 'Port terpakai — hapus link dulu' : 'Hapus port'}
                   onClick={() => removePort(device.id, p.id)}
                   style={{ color: isUsed ? 'var(--muted)' : '#ef4444' }}
                 >
@@ -251,6 +253,7 @@ export function PortTable({ device }: { device: DeviceNode }) {
                   className="field w-[66px] shrink-0 px-1 py-0.5 text-[10.5px]"
                   value={p.speed}
                   aria-label="Kecepatan port"
+                  disabled={p.aristaSlot !== undefined}
                   onChange={(e) => updatePort(device.id, p.id, { speed: e.target.value as typeof p.speed })}
                 >
                   {SPEEDS.map((s) => (
@@ -263,6 +266,7 @@ export function PortTable({ device }: { device: DeviceNode }) {
                   className="field w-[74px] shrink-0 px-1 py-0.5 text-[10.5px]"
                   value={p.media}
                   aria-label="Media port"
+                  disabled={p.aristaSlot !== undefined}
                   onChange={(e) => updatePort(device.id, p.id, { media: e.target.value as typeof p.media })}
                 >
                   {MEDIA.map((m) => (
