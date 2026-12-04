@@ -17,6 +17,7 @@ export type Vendor =
   | 'mikrotik'
   | 'zte'
   | 'cisco'
+  | 'arista'
   | 'ubiquiti'
   | 'tplink'
   | 'fiberhome'
@@ -46,7 +47,7 @@ export interface DeviceModel {
   series: string
   model: string
   role: DeviceRole
-  os: 'junos' | 'vrp' | 'routeros' | 'ios' | 'other'
+  os: 'junos' | 'vrp' | 'routeros' | 'ios' | 'eos' | 'other'
   /** Keterangan singkat yang muncul di tooltip palette */
   note?: string
   ports: PortTemplate[]
@@ -57,6 +58,7 @@ export const VENDOR_META: Record<Vendor, { label: string; color: string }> = {
   huawei: { label: 'Huawei', color: '#e02020' },
   mikrotik: { label: 'MikroTik', color: '#f97316' },
   zte: { label: 'ZTE', color: '#1e40af' },
+  arista: { label: 'Arista', color: '#2563eb' },
   cisco: { label: 'Cisco', color: '#0ea5e9' },
   ubiquiti: { label: 'Ubiquiti', color: '#06b6d4' },
   tplink: { label: 'TP-Link', color: '#16a34a' },
@@ -74,6 +76,7 @@ export const VENDOR_ORDER: Vendor[] = [
   'mikrotik',
   'zte',
   'cisco',
+  'arista',
   'ubiquiti',
   'tplink',
   'fiberhome',
@@ -85,6 +88,19 @@ export const VENDOR_ORDER: Vendor[] = [
 ]
 
 export const DEVICE_CATALOG: DeviceModel[] = [
+  {
+    id: 'arista-dcs-7304',
+    vendor: 'arista',
+    series: '7300',
+    model: 'DCS-7304',
+    role: 'core-router',
+    os: 'eos',
+    note: 'Chassis modular — tambahkan port Ethernet slot 3–6 sesuai line card melalui Inspector.',
+    ports: [
+      { prefix: 'Management1/', count: 1, startIndex: 1, speed: '1G', media: 'rj45', group: 'Supervisor 1' },
+      { prefix: 'Management2/', count: 1, startIndex: 1, speed: '1G', media: 'rj45', group: 'Supervisor 2' },
+    ],
+  },
   /* ── Juniper MX ────────────────────────────────────────────────────────── */
   {
     id: 'juniper-mx204',

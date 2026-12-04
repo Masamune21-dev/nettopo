@@ -7,6 +7,7 @@ const NAMING: Record<DeviceModel['os'], { prefix: string; start: number }> = {
   junos: { prefix: 'ae', start: 0 }, // Juniper
   routeros: { prefix: 'bond', start: 1 }, // MikroTik
   ios: { prefix: 'Port-channel', start: 1 }, // Cisco
+  eos: { prefix: 'Port-Channel', start: 1 }, // Arista
   other: { prefix: 'lag', start: 1 },
 }
 
